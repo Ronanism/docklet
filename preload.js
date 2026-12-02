@@ -2,6 +2,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('docklet', {
   setMouseIgnore: (ignore) => ipcRenderer.send('docklet:mouse-ignore', ignore),
+  setFocusable: (enabled) => ipcRenderer.send('docklet:set-focusable', enabled),
   showContextMenu: () => ipcRenderer.send('docklet:show-context-menu'),
   activateItem: (id) => ipcRenderer.invoke('docklet:activate', id),
   togglePeek: () => ipcRenderer.invoke('docklet:toggle-peek'),

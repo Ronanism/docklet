@@ -44,6 +44,7 @@ html, body {
   align-items: flex-end;
   gap: 10px;
   padding: 12px 0;
+  pointer-events: none;
   z-index: 20;
 }
 
@@ -99,6 +100,7 @@ html, body {
   flex-direction: column;
   align-items: flex-end;
   gap: 9px;
+  pointer-events: none;
 }
 
 /* 注意：悬停动效完全由 JS 的 .is-hovered 驱动，避免双屏跨屏丢失 CSS :hover */
@@ -115,6 +117,7 @@ html, body {
   border-right: none;
   box-shadow: -4px 4px 0 var(--ink);
   cursor: pointer;
+  pointer-events: auto;
   color: var(--ink);
   font-family: inherit;
   text-align: left;

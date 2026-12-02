@@ -128,14 +128,15 @@ function clearAllHover() {
 
 window.addEventListener('mousemove', (e) => {
   const el = document.elementFromPoint(e.clientX, e.clientY);
-  const isOverInteractive = Boolean(el && el.closest('.interactive'));
-  const shouldIgnore = !isOverInteractive;
+  // 仅当光标真正落在可见色卡、展开的顶栏按钮或打开的配置抽屉上时才拦截鼠标，其余透明区全部穿透
+  const isOverHitTarget = Boolean(el && el.closest('.edge-tab, .rail-chip, .config-drawer.open'));
+  const shouldIgnore = !isOverHitTarget;
   if (shouldIgnore !== lastIgnored) {
     lastIgnored = shouldIgnore;
     window.docklet.setMouseIgnore(shouldIgnore);
   }
 
-  const overRail = Boolean(el && el.closest('#edgeRail'));
+  const overRail = Boolean(el && el.closest('.edge-tab, .rail-top-bar'));
   const tabEl = el ? el.closest('.edge-tab') : null;
   const nextHoverId = tabEl ? tabEl.dataset.id : null;
 
@@ -314,6 +315,7 @@ function setDrawerOpen(open) {
   configDrawer.classList.toggle('open', open);
   edgeRail.classList.toggle('drawer-open', open);
   configDrawer.setAttribute('aria-hidden', String(!open));
+  window.docklet.setFocusable(open);
   if (open) renderDrawer();
 }
 

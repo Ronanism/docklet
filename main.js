@@ -99,6 +99,8 @@ async function pollRuntimeStatuses() {
     }
   }
   mainWindow.webContents.send('docklet:runtime', runtime);
+  // 无条件重新声明 HWND_TOPMOST，防止被其他新激活或置顶窗口压下去
+  mainWindow.setAlwaysOnTop(true, 'screen-saver', 1);
 }
 
 async function broadcastState() {
@@ -139,6 +141,10 @@ function startCursorGuard() {
       mainWindow.setIgnoreMouseEvents(true, { forward: true });
       mainWindow.webContents.send('docklet:cursor-leave');
     } else if (inside) {
+      if (!cursorWasInside) {
+        // 鼠标刚靠近右侧边缘时立刻 0ms 重新置顶到最顶层
+        mainWindow.setAlwaysOnTop(true, 'screen-saver', 1);
+      }
       cursorWasInside = true;
     }
   }, 50);
@@ -159,8 +165,11 @@ function createWindow() {
     y: rect.y,
     width: rect.width,
     height: rect.height,
+    title: '',
     frame: false,
     thickFrame: false,
+    roundedCorners: false,
+    autoHideMenuBar: true,
     transparent: true,
     backgroundColor: '#00000000',
     resizable: false,
@@ -170,7 +179,7 @@ function createWindow() {
     skipTaskbar: true,
     alwaysOnTop: true,
     hasShadow: false,
-    focusable: true,
+    focusable: false,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -178,8 +187,15 @@ function createWindow() {
     }
   });
 
-  mainWindow.setAlwaysOnTop(true, 'screen-saver');
+  mainWindow.removeMenu();
+  mainWindow.setAlwaysOnTop(true, 'screen-saver', 1);
   mainWindow.setIgnoreMouseEvents(true, { forward: true });
+
+  mainWindow.on('blur', () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    const [w, h] = mainWindow.getSize();
+    mainWindow.setSize(w, h);
+  });
 
   mainWindow.loadFile(path.join(__dirname, 'renderer', 'index.html'));
 
@@ -188,7 +204,6 @@ function createWindow() {
   });
 
   mainWindow.webContents.on('did-finish-load', async () => {
-    mainWindow.setAlwaysOnTop(true, 'screen-saver');
     await broadcastState();
     await pollRuntimeStatuses();
     startCursorGuard();
@@ -359,6 +374,17 @@ ipcMain.on('docklet:mouse-ignore', (_e, ignore) => {
   }
 });
 
+ipcMain.on('docklet:set-focusable', (_e, enabled) => {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  mainWindow.setFocusable(Boolean(enabled));
+  if (enabled) {
+    mainWindow.focus();
+  } else {
+    const [w, h] = mainWindow.getSize();
+    mainWindow.setSize(w, h);
+  }
+});
+
 ipcMain.on('docklet:show-context-menu', () => {
   const menu = Menu.buildFromTemplate([
     { label: config.peekMode ? '关闭贴边半隐藏' : '开启贴边半隐藏', click: () => togglePeekMode() },
@@ -373,7 +399,12 @@ ipcMain.handle('docklet:activate', async (_e, id) => {
   const item = (config.items || []).find((i) => i.id === id);
   if (!item) return { action: 'not_found' };
   const res = await focusOrLaunch(item);
-  setTimeout(pollRuntimeStatuses, 450);
+  setTimeout(() => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.setAlwaysOnTop(true, 'screen-saver', 1);
+    }
+    pollRuntimeStatuses();
+  }, 450);
   return res;
 });
 

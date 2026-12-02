@@ -228,7 +228,7 @@ $found | ConvertTo-Json -Compress
   }
 }
 
-// 批量提取 Windows 真实高清图标（支持 .exe / .ico / .lnk），返回 { id: "data:image/png;base64,..." }
+// 批量提取 Windows 真实高清图标（优先 IShellItemImageFactory 128x128 高清提取，支持 .exe / .ico / .lnk）
 async function extractRealIcons(items) {
   const targets = [];
   for (const it of items) {
@@ -242,6 +242,87 @@ async function extractRealIcons(items) {
   const jsonArg = JSON.stringify(targets).replace(/'/g, "''");
   const ps = `
 Add-Type -AssemblyName System.Drawing
+Add-Type -ReferencedAssemblies System.Drawing @"
+using System;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.IO;
+using System.Runtime.InteropServices;
+
+public class HdIconExtractor {
+  [StructLayout(LayoutKind.Sequential)]
+  public struct SIZE { public int cx; public int cy; }
+
+  [StructLayout(LayoutKind.Sequential)]
+  public struct BITMAP {
+    public int bmType;
+    public int bmWidth;
+    public int bmHeight;
+    public int bmWidthBytes;
+    public ushort bmPlanes;
+    public ushort bmBitsPixel;
+    public IntPtr bmBits;
+  }
+
+  [ComImport]
+  [Guid("bcc18b79-ba16-442f-80c4-8a59c30c463b")]
+  [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+  public interface IShellItemImageFactory {
+    [PreserveSig]
+    int GetImage(SIZE size, int flags, out IntPtr phbm);
+  }
+
+  [DllImport("shell32.dll", CharSet = CharSet.Unicode, PreserveSig = false)]
+  public static extern void SHCreateItemFromParsingName(
+    [MarshalAs(UnmanagedType.LPWStr)] string pszPath,
+    IntPtr pbc,
+    [MarshalAs(UnmanagedType.LPStruct)] Guid riid,
+    out IShellItemImageFactory ppv);
+
+  [DllImport("gdi32.dll")]
+  public static extern int GetObject(IntPtr hObject, int nCount, out BITMAP lpObject);
+
+  [DllImport("gdi32.dll")]
+  public static extern bool DeleteObject(IntPtr hObject);
+
+  public static byte[] GetHdIconPng(string path, int size) {
+    IntPtr hbm = IntPtr.Zero;
+    try {
+      Guid iid = new Guid("bcc18b79-ba16-442f-80c4-8a59c30c463b");
+      IShellItemImageFactory factory;
+      SHCreateItemFromParsingName(path, IntPtr.Zero, iid, out factory);
+      SIZE sz = new SIZE { cx = size, cy = size };
+      // SIIGBF_ICONONLY (0x04) | SIIGBF_BIGGERSIZEOK (0x01)
+      int hr = factory.GetImage(sz, 0x05, out hbm);
+      if (hr == 0 && hbm != IntPtr.Zero) {
+        BITMAP bm;
+        if (GetObject(hbm, Marshal.SizeOf(typeof(BITMAP)), out bm) != 0 && bm.bmBits != IntPtr.Zero && bm.bmBitsPixel == 32) {
+          // 直接拷贝 32bpp DIB 像素（完整保留透明 Alpha 通道，兼容 top-down / bottom-up）
+          int w = bm.bmWidth;
+          int h = Math.Abs(bm.bmHeight);
+          byte[] buf = new byte[bm.bmWidthBytes * h];
+          Marshal.Copy(bm.bmBits, buf, 0, buf.Length);
+          using (Bitmap bmp = new Bitmap(w, h, PixelFormat.Format32bppArgb)) {
+            BitmapData bd = bmp.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.WriteOnly, PixelFormat.Format32bppArgb);
+            Marshal.Copy(buf, 0, bd.Scan0, buf.Length);
+            bmp.UnlockBits(bd);
+            // Windows DIB 默认自底向上存储，翻转回正向
+            bmp.RotateFlip(RotateFlipType.RotateNoneFlipY);
+            using (MemoryStream ms = new MemoryStream()) {
+              bmp.Save(ms, ImageFormat.Png);
+              return ms.ToArray();
+            }
+          }
+        }
+      }
+    } catch {}
+    finally {
+      if (hbm != IntPtr.Zero) DeleteObject(hbm);
+    }
+    return null;
+  }
+}
+"@
 $items = ConvertFrom-Json '${jsonArg}'
 $out = @{}
 foreach ($it in $items) {
@@ -249,22 +330,18 @@ foreach ($it in $items) {
   if (-not (Test-Path $p) -and $it.fallback -and (Test-Path $it.fallback)) { $p = $it.fallback }
   if (-not (Test-Path $p)) { continue }
   try {
-    $ext = [System.IO.Path]::GetExtension($p).ToLower()
-    $icon = $null
-    if ($ext -eq '.ico') {
-      $icon = New-Object System.Drawing.Icon($p, 48, 48)
+    $bytes = [HdIconExtractor]::GetHdIconPng($p, 128)
+    if ($bytes -ne $null -and $bytes.Length -gt 0) {
+      $out[$it.id] = "data:image/png;base64," + [Convert]::ToBase64String($bytes)
     } else {
       $icon = [System.Drawing.Icon]::ExtractAssociatedIcon($p)
-    }
-    if ($icon -ne $null) {
-      $bmp = $icon.ToBitmap()
-      $ms = New-Object System.IO.MemoryStream
-      $bmp.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png)
-      $b64 = [Convert]::ToBase64String($ms.ToArray())
-      $out[$it.id] = "data:image/png;base64,$b64"
-      $ms.Dispose()
-      $bmp.Dispose()
-      $icon.Dispose()
+      if ($icon -ne $null) {
+        $bmp = $icon.ToBitmap()
+        $ms = New-Object System.IO.MemoryStream
+        $bmp.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png)
+        $out[$it.id] = "data:image/png;base64," + [Convert]::ToBase64String($ms.ToArray())
+        $ms.Dispose(); $bmp.Dispose(); $icon.Dispose()
+      }
     }
   } catch {}
 }
@@ -279,10 +356,39 @@ $out | ConvertTo-Json -Compress
   }
 }
 
+// 在 Win32 底层彻底剥离 WS_CAPTION / WS_THICKFRAME，根治 Windows 11 透明窗体顶部偶现标题栏残影
+async function stripWindowChrome(hwndBuffer) {
+  if (!hwndBuffer || hwndBuffer.length < 4) return;
+  const hwndVal = hwndBuffer.length >= 8
+    ? Number(hwndBuffer.readBigInt64LE(0))
+    : hwndBuffer.readInt32LE(0);
+  if (!hwndVal) return;
+
+  const ps = `
+Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+public class WinChrome {
+  [DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr hWnd, int nIndex);
+  [DllImport("user32.dll")] public static extern int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
+  [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
+}
+"@
+$h = [IntPtr]::new(${hwndVal})
+$style = [WinChrome]::GetWindowLong($h, -16)
+# 清除 WS_CAPTION (0x00C00000) 与 WS_THICKFRAME (0x00040000)
+$newStyle = $style -band (-bnot 0x00C40000)
+[void][WinChrome]::SetWindowLong($h, -16, $newStyle)
+[void][WinChrome]::SetWindowPos($h, [IntPtr]::new(-1), 0, 0, 0, 0, 0x0027)
+`;
+  await runPowerShell(ps);
+}
+
 module.exports = {
   listVisibleWindows,
   matchWindowForItem,
   focusOrLaunch,
   autoDiscoverPaths,
-  extractRealIcons
+  extractRealIcons,
+  stripWindowChrome
 };

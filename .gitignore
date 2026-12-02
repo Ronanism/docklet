@@ -1,6 +1,8 @@
 node_modules/
 config.json
 icons/
+docklet-hd.ico
+docklet-v2.ico
 self-test.png
 screen-verify.png
 *.log

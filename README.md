@@ -9,7 +9,7 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-111111?style=flat-square)](./LICENSE)
 [![Platform: Windows](https://img.shields.io/badge/Platform-Windows%2010%2F11-4285F4?style=flat-square)](#)
-[![Release: v0.1.0](https://img.shields.io/badge/Release-v0.1.0-F5D547?style=flat-square&labelColor=111111)](https://github.com/Ronanism/docklet/releases)
+[![Release: v0.2.0](https://img.shields.io/badge/Release-v0.2.0-F5D547?style=flat-square&labelColor=111111)](https://github.com/Ronanism/docklet/releases)
 
 </div>
 
@@ -102,8 +102,8 @@ curl -X PUT http://127.0.0.1:4791/items/claude/status \
 ## Roadmap
 
 - [x] **v0.1.0**：Windows 右侧磁吸撞色色卡轨、Win32 Focus-or-Launch、贴边半隐藏、原生图标与动态取色、双屏防卡死、本地 JSON / HTTP 热重载
-- [ ] **v0.2.0**：内置主流 AI CLI / Agent 的一键 Hook 接入模板（实时展示思考中 / 等待确认 / 任务完成）
-- [ ] **v0.3.0**：同类多窗口快速轮切、拖拽排序与免 Node.js 安装包（`.exe` / Portable）
+- [x] **v0.2.0**：根治 Windows 11 透明窗体幽灵白条（Electron 34.5.1 + 按需焦点）、128×128 高清原生图标提取、精准像素级热区穿透、Z-order 强置顶保活与 256×256 满幅圆角应用图标
+- [ ] **v0.3.0**：内置主流 AI CLI / Agent 的一键 Hook 接入模板、同类多窗口快速轮切与免 Node.js 安装包（`.exe` / Portable）
 
 ---
 

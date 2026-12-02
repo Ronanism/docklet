@@ -1,6 +1,6 @@
 {
   "name": "docklet",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "A tactile, right-edge magnetic quick-launcher & window switcher built for multi-AI workflows on Windows.",
   "main": "main.js",
   "license": "MIT",
@@ -22,6 +22,6 @@
     "start": "electron ."
   },
   "devDependencies": {
-    "electron": "^35.0.0"
+    "electron": "34.5.1"
   }
 }
